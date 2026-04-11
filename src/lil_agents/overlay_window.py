@@ -89,12 +89,25 @@ class OverlayWindow(Gtk.Window):
             pass  # layer-shell not available, use fallback
 
     def _on_realize(self, widget) -> None:
-        """Position window just above the dock on X11."""
+        """Position window near the bottom of the screen on X11."""
+        y = self._screen_height - 100 - _OVERLAY_HEIGHT
         try:
             surface = self.get_surface()
             if surface is not None and hasattr(surface, "move"):
-                # Place just above the dock
-                y = self._screen_height - self._dock_height - _OVERLAY_HEIGHT
                 surface.move(0, y)
+        except Exception:
+            pass
+
+        # Fallback: try Xlib directly if surface.move didn't work
+        try:
+            import ctypes
+            xlib = ctypes.cdll.LoadLibrary("libX11.so.6")
+            display_ptr = xlib.XOpenDisplay(None)
+            if display_ptr:
+                xid = surface.get_xid() if hasattr(surface, "get_xid") else None
+                if xid:
+                    xlib.XMoveWindow(display_ptr, xid, 0, y)
+                    xlib.XFlush(display_ptr)
+                xlib.XCloseDisplay(display_ptr)
         except Exception:
             pass
