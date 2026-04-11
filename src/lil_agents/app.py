@@ -23,6 +23,33 @@ class LilAgentsApp(Gtk.Application):
 
     def do_activate(self) -> None:
         """Called when the application is activated. Set up controller and start."""
+        # Load transparency CSS early — must be applied before any windows are created
+        from gi.repository import Gdk
+        transparency_css = Gtk.CssProvider()
+        try:
+            transparency_css.load_from_string("""
+                window.background.overlay-window {
+                    background: unset;
+                }
+                window.background.overlay-window drawingarea {
+                    background: unset;
+                }
+            """)
+        except TypeError:
+            transparency_css.load_from_data(b"""
+                window.background.overlay-window {
+                    background: unset;
+                }
+                window.background.overlay-window drawingarea {
+                    background: unset;
+                }
+            """)
+        display = Gdk.Display.get_default()
+        if display:
+            Gtk.StyleContext.add_provider_for_display(
+                display, transparency_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            )
+
         config = Config.load(DEFAULT_CONFIG_PATH)
         self._controller = Controller(app=self, config=config)
 

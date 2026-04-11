@@ -285,10 +285,14 @@ def get_css_for_theme(name: str) -> str:
     padding: 8px 12px;
 }}
 
-/* Overlay window */
-.overlay-window {{
-    background-color: transparent;
-    background: none;
+/* Overlay window - must use 'unset' not 'transparent' for GTK4 */
+window.background.overlay-window {{
+    background: unset;
+}}
+
+/* Also unset DrawingArea background */
+window.background.overlay-window drawingarea {{
+    background: unset;
 }}
 """
     return css
