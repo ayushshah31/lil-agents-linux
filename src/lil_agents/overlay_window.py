@@ -7,6 +7,8 @@ integration should use a different approach (e.g., GNOME Shell extension).
 """
 from __future__ import annotations
 
+import subprocess
+
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -14,9 +16,26 @@ from gi.repository import Gdk, Gtk
 
 from .overlay_canvas import OverlayCanvas
 
+# Overlay window height
+_OVERLAY_HEIGHT = 120
+
+
+def _detect_dock_height() -> int:
+    """Estimate GNOME dock height from icon size + padding."""
+    try:
+        result = subprocess.run(
+            ["gsettings", "get",
+             "org.gnome.shell.extensions.dash-to-dock", "dash-max-icon-size"],
+            capture_output=True, text=True, timeout=2,
+        )
+        icon_size = int(result.stdout.strip())
+        return icon_size + 20  # icon + padding/margins
+    except Exception:
+        return 70  # reasonable default
+
 
 class OverlayWindow(Gtk.Window):
-    """Full-width transparent window at the bottom of the screen."""
+    """Full-width window positioned just above the GNOME dock."""
 
     def __init__(
         self,
@@ -28,18 +47,19 @@ class OverlayWindow(Gtk.Window):
         self.set_decorated(False)
         self.set_resizable(False)
         self.add_css_class("overlay-window")
-        self.set_default_size(screen_width, 120)
+        self.set_default_size(screen_width, _OVERLAY_HEIGHT)
 
         self._canvas = canvas
         self._screen_width = screen_width
         self._screen_height = screen_height
+        self._dock_height = _detect_dock_height()
 
         self.set_child(canvas)
 
         # Try to use layer-shell for bottom anchoring
         self._try_layer_shell()
 
-        # Fallback: position on X11 after window is mapped
+        # Position on X11 after window is mapped
         self.connect("realize", self._on_realize)
 
     @property
@@ -69,10 +89,12 @@ class OverlayWindow(Gtk.Window):
             pass  # layer-shell not available, use fallback
 
     def _on_realize(self, widget) -> None:
-        """Fallback positioning for X11."""
+        """Position window just above the dock on X11."""
         try:
             surface = self.get_surface()
             if surface is not None and hasattr(surface, "move"):
-                surface.move(0, self._screen_height - 120)
+                # Place just above the dock
+                y = self._screen_height - self._dock_height - _OVERLAY_HEIGHT
+                surface.move(0, y)
         except Exception:
             pass
