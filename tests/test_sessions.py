@@ -1,5 +1,6 @@
 """Tests for session management and message models."""
 from lil_agents.sessions.base import AgentMessage, MessageRole
+from lil_agents.sessions.goose_session import GooseSession
 
 
 def test_agent_message_user():
@@ -25,3 +26,45 @@ def test_message_role_values():
     assert MessageRole.ERROR.value == "error"
     assert MessageRole.TOOL_USE.value == "tool_use"
     assert MessageRole.TOOL_RESULT.value == "tool_result"
+
+
+def test_goose_session_init():
+    session = GooseSession()
+    assert session.is_running is False
+    assert session.is_busy is False
+    assert session.history == []
+
+
+def test_goose_session_build_jsonrpc_request():
+    session = GooseSession()
+    req = session._build_request("session/prompt", {"message": "hello"})
+    assert req["jsonrpc"] == "2.0"
+    assert req["method"] == "session/prompt"
+    assert req["params"] == {"message": "hello"}
+    assert "id" in req
+
+
+def test_goose_session_parse_text_event():
+    session = GooseSession()
+    collected = []
+    session.on_text = lambda t: collected.append(t)
+    session._handle_response({
+        "jsonrpc": "2.0",
+        "result": {"message": [{"type": "text", "text": "Hello world"}]},
+        "id": 1,
+    })
+    assert len(collected) == 1
+    assert "Hello world" in collected[0]
+
+
+def test_goose_session_parse_tool_event():
+    session = GooseSession()
+    tools = []
+    session.on_tool_use = lambda name, params: tools.append((name, params))
+    session._handle_response({
+        "jsonrpc": "2.0",
+        "result": {"message": [{"type": "tool_request", "tool_name": "shell", "tool_params": {"command": "ls -la"}}]},
+        "id": 2,
+    })
+    assert len(tools) == 1
+    assert tools[0][0] == "shell"
