@@ -22,7 +22,9 @@ class OverlayWindow(Gtk.Window):
         self.set_decorated(False)
         self.set_resizable(False)
         self.add_css_class("overlay-window")
+        # Force exact size — set_default_size is just a hint on Wayland
         self.set_default_size(screen_width, 120)
+        self.set_size_request(screen_width, 120)  # hard constraint
 
         self._canvas = canvas
         self._screen_width = screen_width
