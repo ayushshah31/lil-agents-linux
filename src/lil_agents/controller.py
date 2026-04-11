@@ -97,6 +97,13 @@ class Controller:
             bubble_state=self._gemini_bubble,
         )
 
+        # --- Dock sync state (must be before overlay window creation) ---
+        self._dock_autohide = self._detect_dock_autohide()
+        self._dock_visible = not self._dock_autohide
+        self._dock_show_timer_id: int | None = None
+        self._dock_hide_timer_id: int | None = None
+        self._pointer_in_zone = False
+
         # --- Overlay window ---
         self._overlay_canvas = OverlayCanvas(
             slots=[self._goose_slot, self._gemini_slot],
@@ -151,13 +158,6 @@ class Controller:
         # Thinking phrase rotation indices
         self._goose_thinking_index: int = 0
         self._gemini_thinking_index: int = 0
-
-        # Dock sync state
-        self._dock_autohide = self._detect_dock_autohide()
-        self._dock_visible = not self._dock_autohide  # start visible if no autohide
-        self._dock_show_timer_id: int | None = None
-        self._dock_hide_timer_id: int | None = None
-        self._pointer_in_zone = False
 
         # Apply initial visibility from config
         goose_vis = config.characters.get("goose")
