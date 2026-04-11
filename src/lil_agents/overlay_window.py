@@ -1,4 +1,10 @@
-"""Single transparent overlay window for all characters."""
+"""Single overlay window for all characters.
+
+NOTE: Characters render perfectly with background blending at this point.
+Avoid modifying window opacity, CSS background properties, or adding
+EventControllerMotion — previous attempts broke the rendering. Dock
+integration should use a different approach (e.g., GNOME Shell extension).
+"""
 from __future__ import annotations
 
 import gi

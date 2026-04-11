@@ -1,4 +1,9 @@
-"""Controller: orchestration and tick loop for lil-agents-linux."""
+"""Controller: orchestration and tick loop for lil-agents-linux.
+
+NOTE: Characters render perfectly with background blending as of this state.
+The overlay canvas + window rendering pipeline is stable. Do NOT use
+set_opacity() on the overlay window — it causes a frozen background patch.
+"""
 from __future__ import annotations
 
 import os

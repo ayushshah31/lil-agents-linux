@@ -1,4 +1,10 @@
-"""Single overlay canvas drawing all characters with true transparency."""
+"""Single overlay canvas drawing all characters.
+
+NOTE: Characters render perfectly with background blending at this point.
+Do NOT modify the rendering pipeline (draw function, CSS, or window
+opacity) without testing thoroughly — previous attempts at transparency
+and dock sync via set_opacity() broke the rendering.
+"""
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field
