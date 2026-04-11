@@ -73,21 +73,27 @@ class Controller:
             sprite_dir=goose_sprite_dir,
             on_click=self._on_goose_clicked,
         )
+        self._goose_window.set_application(app)
+
         self._gemini_window = CharacterWindow(
             sprite_dir=gemini_sprite_dir,
             on_click=self._on_gemini_clicked,
         )
+        self._gemini_window.set_application(app)
 
         self._goose_chat = ChatWindow(
             title="Goose Agent",
             session=self._goose_session,
             on_clear=self._on_goose_clear,
         )
+        self._goose_chat.set_application(app)
+
         self._gemini_chat = ChatWindow(
             title="Gemini Chat",
             session=self._gemini_session,
             on_clear=self._on_gemini_clear,
         )
+        self._gemini_chat.set_application(app)
 
         # Wire session callbacks to drive bubbles
         self._wire_bubble_callbacks()
