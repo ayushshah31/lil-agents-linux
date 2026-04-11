@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lil-agents-linux"
+version = "0.1.0"
+description = "Animated AI desktop companions for Linux"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+lil-agents = "lil_agents.app:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
