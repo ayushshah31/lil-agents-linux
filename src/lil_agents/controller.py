@@ -12,7 +12,6 @@ from gi.repository import Gdk, GLib, Gtk
 from .character import Character, CharacterState
 from .chat_window import ChatWindow
 from .config import Config, DEFAULT_CONFIG_PATH
-from .dock_sync import DockSync
 from .overlay_canvas import BubbleState, CharacterSlot, OverlayCanvas
 from .overlay_window import OverlayWindow
 from .sessions.base import MessageRole
@@ -103,9 +102,6 @@ class Controller:
         )
         self._overlay_window.set_application(app)
 
-        # --- Dock sync (show/hide with dock) ---
-        self._dock_sync = DockSync(self._overlay_window)
-
         # --- Chat windows ---
         self._goose_chat = ChatWindow(
             title="Goose Agent",
@@ -164,9 +160,6 @@ class Controller:
         if self._goose_char.visible or self._gemini_char.visible:
             self._overlay_window.present()
 
-        # Start dock sync (will hide overlay initially if dock autohides)
-        self._dock_sync.start()
-
         self._tick_timer_id = GLib.timeout_add(_TICK_MS, self._tick)
 
     def stop(self) -> None:
@@ -175,7 +168,6 @@ class Controller:
             GLib.source_remove(self._tick_timer_id)
             self._tick_timer_id = None
 
-        self._dock_sync.stop()
         self._cancel_thinking_timer("goose")
         self._cancel_thinking_timer("gemini")
 
