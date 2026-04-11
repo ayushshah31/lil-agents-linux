@@ -154,6 +154,15 @@ THEMES = {
 }
 
 
+def parse_hex_color(hex_str: str) -> tuple:
+    """Convert '#RRGGBB' to (r, g, b, a) floats for Cairo."""
+    hex_str = hex_str.lstrip("#")
+    r = int(hex_str[0:2], 16) / 255.0
+    g = int(hex_str[2:4], 16) / 255.0
+    b = int(hex_str[4:6], 16) / 255.0
+    return (r, g, b, 1.0)
+
+
 def get_theme(name: str) -> Theme:
     """Get a theme by name, falling back to peach if not found.
 
@@ -276,11 +285,10 @@ def get_css_for_theme(name: str) -> str:
     padding: 8px 12px;
 }}
 
-/* Character window */
-.character-window {{
-    background-color: {theme.popover_bg};
-    border: 1px solid {theme.popover_border};
-    border-radius: {theme.popover_radius};
+/* Overlay window */
+.overlay-window {{
+    background-color: transparent;
+    background: none;
 }}
 """
     return css

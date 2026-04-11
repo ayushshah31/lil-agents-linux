@@ -61,4 +61,4 @@ def test_css_generation():
     assert ".msg-tool-result-ok" in css
     assert ".msg-tool-result-err" in css
     assert ".bubble" in css
-    assert ".character-window" in css
+    assert ".overlay-window" in css

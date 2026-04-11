@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import random
-from typing import TYPE_CHECKING
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -11,19 +10,23 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from .character import Character, CharacterState
-from .character_window import CharacterWindow
 from .chat_window import ChatWindow
 from .config import Config, DEFAULT_CONFIG_PATH
+from .overlay_canvas import BubbleState, CharacterSlot, OverlayCanvas
+from .overlay_window import OverlayWindow
+from .sessions.base import MessageRole
 from .sessions.gemini_session import GeminiSession
 from .sessions.goose_session import GooseSession
 from .themes import get_css_for_theme
 
 # Minimum horizontal separation between the two characters (pixels)
 _MIN_SEPARATION = 120
-# Tick interval in milliseconds (≈60 fps)
+# Tick interval in milliseconds (~60 fps)
 _TICK_MS = 16
-# Default sprite size
-_SPRITE_SIZE = 80
+# Default sprite size (must match OverlayCanvas.SPRITE_SIZE)
+_SPRITE_SIZE = 64
+# Overlay window height
+_OVERLAY_HEIGHT = 120
 
 
 def _assets_sprite_dir(name: str) -> str:
@@ -38,7 +41,8 @@ class Controller:
     Manages:
     - GooseSession + GeminiSession
     - Two Character state machines
-    - Two CharacterWindow + ChatWindow pairs
+    - Single OverlayWindow + OverlayCanvas
+    - Two ChatWindow instances
     - The 16ms GLib tick loop
     - Theme CSS loading
     - Screen geometry
@@ -59,28 +63,46 @@ class Controller:
         # --- Screen geometry ---
         self._screen_width, self._screen_height = self._get_screen_size()
 
-        # Place characters at sensible starting positions
+        # Place characters at sensible starting X positions within the canvas
         self._goose_char.x = self._screen_width * 0.25
-        self._goose_char.y = self._screen_height - _SPRITE_SIZE - 48
         self._gemini_char.x = self._screen_width * 0.75
-        self._gemini_char.y = self._screen_height - _SPRITE_SIZE - 48
 
-        # --- Windows ---
+        # --- Bubble states ---
+        self._goose_bubble = BubbleState()
+        self._gemini_bubble = BubbleState()
+
+        # --- Character slots ---
         goose_sprite_dir = _assets_sprite_dir("goose")
         gemini_sprite_dir = _assets_sprite_dir("gemini")
 
-        self._goose_window = CharacterWindow(
+        self._goose_slot = CharacterSlot(
+            name="goose",
+            character=self._goose_char,
             sprite_dir=goose_sprite_dir,
             on_click=self._on_goose_clicked,
+            bubble_state=self._goose_bubble,
         )
-        self._goose_window.set_application(app)
-
-        self._gemini_window = CharacterWindow(
+        self._gemini_slot = CharacterSlot(
+            name="gemini",
+            character=self._gemini_char,
             sprite_dir=gemini_sprite_dir,
             on_click=self._on_gemini_clicked,
+            bubble_state=self._gemini_bubble,
         )
-        self._gemini_window.set_application(app)
 
+        # --- Overlay window ---
+        self._overlay_canvas = OverlayCanvas(
+            slots=[self._goose_slot, self._gemini_slot],
+            theme_name=config.theme,
+        )
+        self._overlay_window = OverlayWindow(
+            canvas=self._overlay_canvas,
+            screen_width=self._screen_width,
+            screen_height=self._screen_height,
+        )
+        self._overlay_window.set_application(app)
+
+        # --- Chat windows ---
         self._goose_chat = ChatWindow(
             title="Goose Agent",
             session=self._goose_session,
@@ -98,7 +120,7 @@ class Controller:
         # Wire session callbacks to drive bubbles
         self._wire_bubble_callbacks()
 
-        # Apply initial theme
+        # Apply initial theme CSS
         self._css_provider = Gtk.CssProvider()
         self._load_theme(config.theme)
 
@@ -107,6 +129,14 @@ class Controller:
 
         # Track last tick time
         self._last_tick_us: int = GLib.get_monotonic_time()
+
+        # Per-character thinking timer ids
+        self._goose_thinking_timer_id: int | None = None
+        self._gemini_thinking_timer_id: int | None = None
+
+        # Thinking phrase rotation indices
+        self._goose_thinking_index: int = 0
+        self._gemini_thinking_index: int = 0
 
         # Apply initial visibility from config
         goose_vis = config.characters.get("goose")
@@ -122,14 +152,13 @@ class Controller:
     # ------------------------------------------------------------------
 
     def start(self) -> None:
-        """Start sessions, present windows, begin tick loop."""
+        """Start sessions, present window, begin tick loop."""
         self._goose_session.start()
         self._gemini_session.start()
 
-        if self._goose_char.visible:
-            self._goose_window.present()
-        if self._gemini_char.visible:
-            self._gemini_window.present()
+        # Show overlay if at least one character is visible
+        if self._goose_char.visible or self._gemini_char.visible:
+            self._overlay_window.present()
 
         self._tick_timer_id = GLib.timeout_add(_TICK_MS, self._tick)
 
@@ -139,6 +168,9 @@ class Controller:
             GLib.source_remove(self._tick_timer_id)
             self._tick_timer_id = None
 
+        self._cancel_thinking_timer("goose")
+        self._cancel_thinking_timer("gemini")
+
         self._goose_session.terminate()
         self._gemini_session.terminate()
 
@@ -146,13 +178,14 @@ class Controller:
         """Reload CSS with the named theme and persist to config."""
         self.config.theme = name
         self._load_theme(name)
+        self._overlay_canvas.update_theme(name)
         try:
             self.config.save(DEFAULT_CONFIG_PATH)
         except Exception:
             pass
 
     def toggle_character(self, name: str) -> None:
-        """Show/hide a character window and persist the config."""
+        """Show/hide a character and persist the config."""
         char_cfg = self.config.characters.get(name)
         if char_cfg is None:
             return
@@ -161,19 +194,21 @@ class Controller:
 
         if name == "goose":
             self._goose_char.visible = char_cfg.visible
-            if char_cfg.visible:
-                self._goose_window.present()
-            else:
-                self._goose_window.set_visible(False)
+            if not char_cfg.visible:
                 self._goose_chat.set_visible(False)
 
         elif name == "gemini":
             self._gemini_char.visible = char_cfg.visible
-            if char_cfg.visible:
-                self._gemini_window.present()
-            else:
-                self._gemini_window.set_visible(False)
+            if not char_cfg.visible:
                 self._gemini_chat.set_visible(False)
+
+        # Show overlay if any character is visible; hide if both hidden
+        if self._goose_char.visible or self._gemini_char.visible:
+            self._overlay_window.present()
+        else:
+            self._overlay_window.set_visible(False)
+
+        self._overlay_canvas.queue_draw()
 
         try:
             self.config.save(DEFAULT_CONFIG_PATH)
@@ -220,9 +255,6 @@ class Controller:
         # Clamp dt to avoid huge jumps after suspend/resume
         dt = min(dt, 0.1)
 
-        self._update_character(self._goose_char, self._goose_window)
-        self._update_character(self._gemini_char, self._gemini_window)
-
         # Enforce minimum separation between characters
         self._enforce_separation()
 
@@ -236,22 +268,16 @@ class Controller:
         self._goose_char.update(dt)
         self._gemini_char.update(dt)
 
+        # Redraw the canvas
+        self._overlay_canvas.queue_draw()
+
         return True  # keep timer running
-
-    def _update_character(self, char: Character, window: CharacterWindow) -> None:
-        """Sync character model state to its window."""
-        if not char.visible:
-            return
-
-        window.update_sprite(char.sprite_frame, char.facing_right)
-        window.move_to(int(char.x), int(char.y))
 
     def _enforce_separation(self) -> None:
         """Nudge characters apart if they are too close."""
         dx = self._gemini_char.x - self._goose_char.x
         if abs(dx) < _MIN_SEPARATION:
             if dx >= 0:
-                # Push gemini right, goose left
                 half = (_MIN_SEPARATION - dx) / 2
                 self._goose_char.x = max(0, self._goose_char.x - half)
                 self._gemini_char.x = min(
@@ -259,7 +285,6 @@ class Controller:
                     self._gemini_char.x + half,
                 )
             else:
-                # Push goose right, gemini left
                 half = (_MIN_SEPARATION + dx) / 2
                 self._gemini_char.x = max(0, self._gemini_char.x - half)
                 self._goose_char.x = min(
@@ -282,64 +307,114 @@ class Controller:
         char.start_walk(char.x, actual_distance)
 
     # ------------------------------------------------------------------
+    # Bubble management
+    # ------------------------------------------------------------------
+
+    def _cancel_thinking_timer(self, name: str) -> None:
+        """Cancel the thinking rotation timer for the named character."""
+        if name == "goose":
+            if self._goose_thinking_timer_id is not None:
+                GLib.source_remove(self._goose_thinking_timer_id)
+                self._goose_thinking_timer_id = None
+        elif name == "gemini":
+            if self._gemini_thinking_timer_id is not None:
+                GLib.source_remove(self._gemini_thinking_timer_id)
+                self._gemini_thinking_timer_id = None
+
+    def _show_thinking(self, bubble: BubbleState, name: str) -> None:
+        """Start showing rotating thinking phrases for a character."""
+        from .overlay_canvas import THINKING_PHRASES
+
+        self._cancel_thinking_timer(name)
+
+        if name == "goose":
+            self._goose_thinking_index = 0
+        else:
+            self._gemini_thinking_index = 0
+
+        bubble.text = THINKING_PHRASES[0]
+        bubble.visible = True
+        self._overlay_canvas.queue_draw()
+
+        def rotate() -> bool:
+            from .overlay_canvas import THINKING_PHRASES as _TP
+            if name == "goose":
+                self._goose_thinking_index = (
+                    self._goose_thinking_index + 1
+                ) % len(_TP)
+                bubble.text = _TP[self._goose_thinking_index]
+            else:
+                self._gemini_thinking_index = (
+                    self._gemini_thinking_index + 1
+                ) % len(_TP)
+                bubble.text = _TP[self._gemini_thinking_index]
+            self._overlay_canvas.queue_draw()
+            return True  # keep running
+
+        timer_id = GLib.timeout_add(3000, rotate)
+        if name == "goose":
+            self._goose_thinking_timer_id = timer_id
+        else:
+            self._gemini_thinking_timer_id = timer_id
+
+    def _show_completion(
+        self, bubble: BubbleState, name: str, text: str, duration_ms: int = 3000
+    ) -> None:
+        """Show completion text for duration_ms then hide the bubble."""
+        self._cancel_thinking_timer(name)
+        bubble.text = text
+        bubble.visible = True
+        self._overlay_canvas.queue_draw()
+
+        def hide() -> bool:
+            bubble.visible = False
+            bubble.text = ""
+            self._overlay_canvas.queue_draw()
+            return False  # don't repeat
+
+        GLib.timeout_add(duration_ms, hide)
+
+    # ------------------------------------------------------------------
     # Bubble callback wiring
     # ------------------------------------------------------------------
 
     def _wire_bubble_callbacks(self) -> None:
         """Wrap session callbacks to also drive the speech bubbles."""
-        goose_bubble = self._goose_window.bubble
-        gemini_bubble = self._gemini_window.bubble
-
-        # Goose: show thinking when session is busy
-        orig_goose_text = self._goose_session.on_text
-        orig_goose_complete = self._goose_session.on_complete
-
+        # --- Goose ---
         def goose_on_text(text: str) -> None:
-            goose_bubble.show_thinking()
-            if orig_goose_text:
-                orig_goose_text(text)
+            self._show_thinking(self._goose_bubble, "goose")
 
         def goose_on_complete() -> None:
-            # Find last assistant text from session history
             last_text = ""
             for msg in reversed(self._goose_session.history):
-                from .sessions.base import MessageRole
                 if msg.role == MessageRole.ASSISTANT:
                     last_text = msg.content[:60]
                     break
-            goose_bubble.show_completion(last_text or "Done!", duration_ms=3000)
-            if orig_goose_complete:
-                orig_goose_complete()
+            self._show_completion(
+                self._goose_bubble, "goose", last_text or "Done!"
+            )
 
         self._goose_session.on_text = goose_on_text
         self._goose_session.on_complete = goose_on_complete
 
-        # Gemini
-        orig_gemini_text = self._gemini_session.on_text
-        orig_gemini_complete = self._gemini_session.on_complete
-
+        # --- Gemini ---
         def gemini_on_text(text: str) -> None:
-            gemini_bubble.show_thinking()
-            if orig_gemini_text:
-                orig_gemini_text(text)
+            self._show_thinking(self._gemini_bubble, "gemini")
 
         def gemini_on_complete() -> None:
             last_text = ""
             for msg in reversed(self._gemini_session.history):
-                from .sessions.base import MessageRole
                 if msg.role == MessageRole.ASSISTANT:
                     last_text = msg.content[:60]
                     break
-            gemini_bubble.show_completion(last_text or "Done!", duration_ms=3000)
-            if orig_gemini_complete:
-                orig_gemini_complete()
+            self._show_completion(
+                self._gemini_bubble, "gemini", last_text or "Done!"
+            )
 
         self._gemini_session.on_text = gemini_on_text
         self._gemini_session.on_complete = gemini_on_complete
 
-        # Also wire to chat windows (which will wrap these callbacks further)
-        # The chat window wires itself in __init__, so we need to pass through
-        # the chat window's wire step now that we've set callbacks
+        # Wire chat windows — they will wrap the callbacks set above
         self._goose_chat._wire_session()
         self._gemini_chat._wire_session()
 
