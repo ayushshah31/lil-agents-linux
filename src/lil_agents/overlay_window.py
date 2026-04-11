@@ -22,26 +22,13 @@ class OverlayWindow(Gtk.Window):
         self.set_decorated(False)
         self.set_resizable(False)
         self.add_css_class("overlay-window")
-        # Force exact size — set_default_size is just a hint on Wayland
         self.set_default_size(screen_width, 120)
-        self.set_size_request(screen_width, 120)  # hard constraint
 
         self._canvas = canvas
         self._screen_width = screen_width
         self._screen_height = screen_height
-        self._pointer_inside = False
-
-        # Callbacks for dock sync
-        self.on_pointer_enter: callable | None = None
-        self.on_pointer_leave: callable | None = None
 
         self.set_child(canvas)
-
-        # Detect pointer enter/leave for dock sync
-        motion = Gtk.EventControllerMotion()
-        motion.connect("enter", self._on_pointer_enter)
-        motion.connect("leave", self._on_pointer_leave)
-        self.add_controller(motion)
 
         # Try to use layer-shell for bottom anchoring
         self._try_layer_shell()
@@ -74,21 +61,6 @@ class OverlayWindow(Gtk.Window):
                 LayerShell.set_margin(self, LayerShell.Edge.BOTTOM, 0)
         except Exception:
             pass  # layer-shell not available, use fallback
-
-    @property
-    def pointer_inside(self) -> bool:
-        """Whether the pointer is currently inside the overlay window."""
-        return self._pointer_inside
-
-    def _on_pointer_enter(self, controller, x, y) -> None:
-        self._pointer_inside = True
-        if self.on_pointer_enter:
-            self.on_pointer_enter()
-
-    def _on_pointer_leave(self, controller) -> None:
-        self._pointer_inside = False
-        if self.on_pointer_leave:
-            self.on_pointer_leave()
 
     def _on_realize(self, widget) -> None:
         """Fallback positioning for X11."""

@@ -61,8 +61,7 @@ class OverlayCanvas(Gtk.DrawingArea):
 
         self.set_draw_func(self._draw)
         self.set_hexpand(True)
-        self.set_vexpand(False)
-        self.set_size_request(-1, 120)  # fixed height
+        self.set_vexpand(True)
 
         # Click detection
         click = Gtk.GestureClick()

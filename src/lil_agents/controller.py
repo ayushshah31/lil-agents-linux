@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 import random
-import subprocess
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -28,12 +27,6 @@ _TICK_MS = 16
 _SPRITE_SIZE = 64
 # Overlay window height
 _OVERLAY_HEIGHT = 120
-
-# Dock sync settings
-_DOCK_TRIGGER_ZONE = 5       # pixels from bottom edge to trigger show
-_DOCK_ACTIVE_ZONE = 80       # pixels from bottom to keep visible (dock area)
-_DOCK_SHOW_DELAY_MS = 250    # delay before showing (match dock's show-delay)
-_DOCK_HIDE_DELAY_MS = 200    # delay before hiding (match dock's hide-delay)
 
 
 def _assets_sprite_dir(name: str) -> str:
@@ -97,13 +90,6 @@ class Controller:
             bubble_state=self._gemini_bubble,
         )
 
-        # --- Dock sync state (must be before overlay window creation) ---
-        self._dock_autohide = self._detect_dock_autohide()
-        self._dock_visible = not self._dock_autohide
-        self._dock_show_timer_id: int | None = None
-        self._dock_hide_timer_id: int | None = None
-        self._pointer_in_zone = False
-
         # --- Overlay window ---
         self._overlay_canvas = OverlayCanvas(
             slots=[self._goose_slot, self._gemini_slot],
@@ -115,13 +101,6 @@ class Controller:
             screen_height=self._screen_height,
         )
         self._overlay_window.set_application(app)
-
-        # --- Dock sync: wire pointer enter/leave ---
-        if self._dock_autohide:
-            self._overlay_window.on_pointer_enter = self._on_overlay_pointer_enter
-            self._overlay_window.on_pointer_leave = self._on_overlay_pointer_leave
-            # Start hidden if dock autohides
-            self._overlay_window.set_opacity(0.0)
 
         # --- Chat windows ---
         self._goose_chat = ChatWindow(
@@ -464,69 +443,6 @@ class Controller:
                 )
             except Exception:
                 pass
-
-    # ------------------------------------------------------------------
-    # Dock sync (show/hide with dock)
-    # ------------------------------------------------------------------
-
-    def _detect_dock_autohide(self) -> bool:
-        """Check if GNOME dock has autohide enabled."""
-        try:
-            result = subprocess.run(
-                ["gsettings", "get",
-                 "org.gnome.shell.extensions.dash-to-dock", "autohide"],
-                capture_output=True, text=True, timeout=2,
-            )
-            return result.stdout.strip() == "true"
-        except Exception:
-            return False
-
-    def _on_overlay_pointer_enter(self) -> None:
-        """Pointer entered the overlay zone — schedule show."""
-        if not self._dock_autohide:
-            return
-        # Cancel any pending hide
-        if self._dock_hide_timer_id is not None:
-            GLib.source_remove(self._dock_hide_timer_id)
-            self._dock_hide_timer_id = None
-
-        if self._dock_visible:
-            return  # already visible
-
-        if self._dock_show_timer_id is not None:
-            return  # already scheduled
-
-        def do_show() -> bool:
-            self._dock_show_timer_id = None
-            self._dock_visible = True
-            self._overlay_window.set_opacity(1.0)
-            self._overlay_canvas.queue_draw()
-            return False
-
-        self._dock_show_timer_id = GLib.timeout_add(_DOCK_SHOW_DELAY_MS, do_show)
-
-    def _on_overlay_pointer_leave(self) -> None:
-        """Pointer left the overlay zone — schedule hide."""
-        if not self._dock_autohide:
-            return
-        # Cancel any pending show
-        if self._dock_show_timer_id is not None:
-            GLib.source_remove(self._dock_show_timer_id)
-            self._dock_show_timer_id = None
-
-        if not self._dock_visible:
-            return  # already hidden
-
-        if self._dock_hide_timer_id is not None:
-            return  # already scheduled
-
-        def do_hide() -> bool:
-            self._dock_hide_timer_id = None
-            self._dock_visible = False
-            self._overlay_window.set_opacity(0.0)
-            return False
-
-        self._dock_hide_timer_id = GLib.timeout_add(_DOCK_HIDE_DELAY_MS, do_hide)
 
     # ------------------------------------------------------------------
     # Screen geometry
