@@ -26,24 +26,18 @@ class LilAgentsApp(Gtk.Application):
         # Load transparency CSS early — must be applied before any windows are created
         from gi.repository import Gdk
         transparency_css = Gtk.CssProvider()
-        try:
-            transparency_css.load_from_string("""
-                window.background.overlay-window {
-                    background: unset;
-                }
-                window.background.overlay-window drawingarea {
-                    background: unset;
-                }
-            """)
-        except TypeError:
-            transparency_css.load_from_data(b"""
-                window.background.overlay-window {
-                    background: unset;
-                }
-                window.background.overlay-window drawingarea {
-                    background: unset;
-                }
-            """)
+        css_bytes = b"""
+            window.background.overlay-window {
+                background: unset;
+            }
+            window.background.overlay-window drawingarea {
+                background: unset;
+            }
+        """
+        if hasattr(transparency_css, 'load_from_string'):
+            transparency_css.load_from_string(css_bytes.decode())
+        else:
+            transparency_css.load_from_data(css_bytes)
         display = Gdk.Display.get_default()
         if display:
             Gtk.StyleContext.add_provider_for_display(
