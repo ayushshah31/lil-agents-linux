@@ -26,11 +26,9 @@ class LilAgentsApp(Gtk.Application):
         # Load transparency CSS early — must be applied before any windows are created
         from gi.repository import Gdk
         transparency_css = Gtk.CssProvider()
+        # Use broad selector — chat windows override with their own .chat-window bg
         css_bytes = b"""
-            window.background.overlay-window {
-                background: unset;
-            }
-            window.background.overlay-window drawingarea {
+            window.background {
                 background: unset;
             }
         """
