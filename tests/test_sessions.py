@@ -49,10 +49,13 @@ def test_goose_session_parse_text_event():
     session = GooseSession()
     collected = []
     session.on_text = lambda t: collected.append(t)
+    # Goose run stream-json format
     session._handle_response({
-        "jsonrpc": "2.0",
-        "result": {"message": [{"type": "text", "text": "Hello world"}]},
-        "id": 1,
+        "type": "message",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "text", "text": "Hello world"}],
+        },
     })
     assert len(collected) == 1
     assert "Hello world" in collected[0]
@@ -63,12 +66,26 @@ def test_goose_session_parse_tool_event():
     tools = []
     session.on_tool_use = lambda name, params: tools.append((name, params))
     session._handle_response({
-        "jsonrpc": "2.0",
-        "result": {"message": [{"type": "tool_request", "tool_name": "shell", "tool_params": {"command": "ls -la"}}]},
-        "id": 2,
+        "type": "message",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "name": "shell", "input": {"command": "ls -la"}}],
+        },
     })
     assert len(tools) == 1
     assert tools[0][0] == "shell"
+
+
+def test_goose_session_skips_non_assistant():
+    session = GooseSession()
+    collected = []
+    session.on_text = lambda t: collected.append(t)
+    # Should skip user role messages
+    session._handle_response({
+        "type": "message",
+        "message": {"role": "user", "content": [{"type": "text", "text": "ignored"}]},
+    })
+    assert len(collected) == 0
 
 
 def test_gemini_session_init():

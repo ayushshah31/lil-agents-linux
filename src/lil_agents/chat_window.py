@@ -72,6 +72,12 @@ class ChatWindow(Gtk.Window):
         title_label.set_xalign(0.0)
         title_bar.append(title_label)
 
+        # Make title bar draggable (window is undecorated)
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-update", self._on_drag_update)
+        title_bar.add_controller(drag)
+
         copy_btn = Gtk.Button(label="Copy")
         copy_btn.connect("clicked", self._on_copy_clicked)
         title_bar.append(copy_btn)
@@ -371,3 +377,34 @@ class ChatWindow(Gtk.Window):
         self._clear_messages()
         if self._on_clear_callback:
             self._on_clear_callback()
+
+    # ------------------------------------------------------------------
+    # Window dragging (title bar)
+    # ------------------------------------------------------------------
+
+    def _on_drag_begin(self, gesture, start_x, start_y) -> None:
+        """Begin dragging — initiate a window move via the surface."""
+        try:
+            native = self.get_native()
+            if native is None:
+                return
+            surface = native.get_surface()
+            if surface is None:
+                return
+            # GTK4 translate_coordinates returns (x, y) not (success, x, y)
+            coords = gesture.get_widget().translate_coordinates(native, start_x, start_y)
+            if coords is None:
+                return
+            wx, wy = coords[0], coords[1]
+            surface.begin_move(
+                gesture.get_device(),
+                gesture.get_current_button(),
+                wx, wy,
+                gesture.get_current_event_time(),
+            )
+        except Exception:
+            pass
+
+    def _on_drag_update(self, gesture, offset_x, offset_y) -> None:
+        """No-op — the window manager handles the move after begin_move."""
+        pass

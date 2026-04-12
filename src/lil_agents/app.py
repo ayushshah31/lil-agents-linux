@@ -1,8 +1,10 @@
 """Application entry point with GTK4 lifecycle and graceful shutdown."""
 from __future__ import annotations
 
+import os
 import signal
 import sys
+from pathlib import Path
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -39,11 +41,29 @@ class LilAgentsApp(Gtk.Application):
         Gtk.Application.do_shutdown(self)
 
 
+def _load_dotenv() -> None:
+    """Load .env file from the project root if it exists."""
+    env_path = Path(__file__).resolve().parent.parent.parent / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key and key not in os.environ:  # don't override existing env vars
+            os.environ[key] = value
+
+
 def main() -> int:
     """Entry point for the lil-agents application.
 
     Sets up SIGINT handling and runs the GTK application event loop.
     """
+    _load_dotenv()
+
     # Allow Ctrl+C to exit cleanly
     GLib.unix_signal_add(
         GLib.PRIORITY_DEFAULT,

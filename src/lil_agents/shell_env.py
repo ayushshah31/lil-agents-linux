@@ -4,11 +4,29 @@ import os
 import shutil
 from pathlib import Path
 
+def _find_nvm_bin() -> str | None:
+    """Find the active nvm node bin directory."""
+    nvm_dir = Path.home() / ".nvm" / "versions" / "node"
+    if nvm_dir.exists():
+        # Pick the latest installed version
+        versions = sorted(nvm_dir.iterdir(), reverse=True)
+        for v in versions:
+            bin_dir = v / "bin"
+            if bin_dir.exists():
+                return str(bin_dir)
+    return None
+
+
 EXTRA_SEARCH_PATHS = [
     str(Path.home() / ".local" / "bin"),
     "/usr/local/bin",
     str(Path.home() / ".goose" / "bin"),
 ]
+
+# Add nvm bin if available (for gemini CLI)
+_nvm_bin = _find_nvm_bin()
+if _nvm_bin:
+    EXTRA_SEARCH_PATHS.append(_nvm_bin)
 
 _env_cache: dict[str, str] | None = None
 

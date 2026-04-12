@@ -112,6 +112,9 @@ class GeminiSession(AgentSession):
         event_type = event.get("type")
 
         if event_type == "message":
+            # Skip echoed user messages — only show assistant responses
+            if event.get("role") == "user":
+                return
             content = event.get("content", "")
             self._emit_text(content)
 
