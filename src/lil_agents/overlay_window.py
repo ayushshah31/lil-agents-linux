@@ -17,7 +17,7 @@ from gi.repository import Gdk, Gtk
 from .overlay_canvas import OverlayCanvas
 
 # Overlay window height
-_OVERLAY_HEIGHT = 120
+_OVERLAY_HEIGHT = 95
 
 
 def _detect_dock_height() -> int:
@@ -46,6 +46,7 @@ class OverlayWindow(Gtk.Window):
         super().__init__()
         self.set_decorated(False)
         self.set_resizable(False)
+        self.set_title("lil-agents")
         self.add_css_class("overlay-window")
         self.set_default_size(screen_width, _OVERLAY_HEIGHT)
 
@@ -65,6 +66,65 @@ class OverlayWindow(Gtk.Window):
     @property
     def canvas(self) -> OverlayCanvas:
         return self._canvas
+
+    def _get_target_monitor_x(self) -> int:
+        """Find the X offset of the monitor with the mouse pointer."""
+        try:
+            # Get current pointer position
+            result = subprocess.run(
+                ["xdotool", "getmouselocation"],
+                capture_output=True, text=True, timeout=2,
+            )
+            # Output: "x:2400 y:500 screen:0 window:12345"
+            parts = result.stdout.strip().split()
+            mouse_x = int(parts[0].split(":")[1])
+
+            # Find which monitor the mouse is on
+            result = subprocess.run(
+                ["xrandr", "--listmonitors"],
+                capture_output=True, text=True, timeout=2,
+            )
+            monitors = []
+            for line in result.stdout.strip().split("\n")[1:]:  # skip header
+                # Parse: "0: +*eDP-1-1 1920/344x1080/194+0+0"
+                if "+" in line:
+                    # Extract width and x offset
+                    parts = line.split()
+                    for p in parts:
+                        if "/" in p and "x" in p and "+" in p:
+                            # "1920/344x1080/194+1920+0"
+                            dims_and_pos = p.split("+")
+                            x_offset = int(dims_and_pos[-2])
+                            width = int(dims_and_pos[0].split("/")[0])
+                            monitors.append((x_offset, width))
+
+            # Find which monitor contains the mouse
+            for x_offset, width in monitors:
+                if x_offset <= mouse_x < x_offset + width:
+                    return x_offset
+
+        except Exception:
+            pass
+        return 0  # fallback to primary
+
+    def _position_with_xdotool(self, x: int, y: int) -> bool:
+        """Use xdotool to move the window. Returns False to not repeat."""
+        try:
+            result = subprocess.run(
+                ["xdotool", "search", "--name", "^lil-agents$"],
+                capture_output=True, text=True, timeout=2,
+            )
+            wids = result.stdout.strip().split("\n")
+            if wids and wids[0].strip():
+                wid = wids[0].strip()
+                subprocess.run(
+                    ["xdotool", "windowmove", "--sync", wid, str(x), str(y)],
+                    timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                print(f"[lil-agents] Moved window {wid} to ({x}, {y})")
+        except Exception as e:
+            print(f"[lil-agents] xdotool positioning failed: {e}")
+        return False  # don't repeat
 
     def _try_layer_shell(self) -> None:
         """Try to use gtk4-layer-shell for Wayland bottom anchoring."""
@@ -89,25 +149,13 @@ class OverlayWindow(Gtk.Window):
             pass  # layer-shell not available, use fallback
 
     def _on_realize(self, widget) -> None:
-        """Position window near the bottom of the screen on X11."""
-        y = self._screen_height - 100 - _OVERLAY_HEIGHT
-        try:
-            surface = self.get_surface()
-            if surface is not None and hasattr(surface, "move"):
-                surface.move(0, y)
-        except Exception:
-            pass
+        """Position window 100px from bottom using wmctrl/xdotool."""
+        y = self._screen_height - 60 - _OVERLAY_HEIGHT
 
-        # Fallback: try Xlib directly if surface.move didn't work
-        try:
-            import ctypes
-            xlib = ctypes.cdll.LoadLibrary("libX11.so.6")
-            display_ptr = xlib.XOpenDisplay(None)
-            if display_ptr:
-                xid = surface.get_xid() if hasattr(surface, "get_xid") else None
-                if xid:
-                    xlib.XMoveWindow(display_ptr, xid, 0, y)
-                    xlib.XFlush(display_ptr)
-                xlib.XCloseDisplay(display_ptr)
-        except Exception:
-            pass
+        # Detect which monitor to use (prefer non-primary / external)
+        monitor_x = self._get_target_monitor_x()
+
+        # Schedule xdotool positioning after window is mapped
+        from gi.repository import GLib
+        print(f"[lil-agents] Target position: ({monitor_x}, {y})")
+        GLib.timeout_add(1000, self._position_with_xdotool, monitor_x, y)
