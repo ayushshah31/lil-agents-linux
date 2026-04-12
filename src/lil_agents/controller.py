@@ -298,12 +298,15 @@ class Controller:
                 )
 
     def _start_random_walk(self, char: Character) -> None:
-        """Start a random walk for a character, clamped to screen bounds."""
-        max_distance = self._screen_width * 0.3
+        """Start a random walk for a character, clamped to middle 25-75% of screen."""
+        min_x = self._screen_width * 0.25
+        max_x = self._screen_width * 0.75
+        max_distance = self._screen_width * 0.15  # shorter walks within the range
+
         distance = random.uniform(-max_distance, max_distance)
 
         new_x = char.x + distance
-        new_x = max(0, min(self._screen_width - _SPRITE_SIZE, new_x))
+        new_x = max(min_x, min(max_x, new_x))  # clamp to 25-75%
         actual_distance = new_x - char.x
 
         if abs(actual_distance) < 10:
