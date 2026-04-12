@@ -109,7 +109,7 @@ class OverlayCanvas(Gtk.DrawingArea):
         cr.set_operator(cairo.OPERATOR_OVER)
 
         theme = get_theme(self._theme_name)
-        sprite_y = height - self.SPRITE_SIZE - 4  # sprites near bottom
+        sprite_y = max(0, height - self.SPRITE_SIZE - 2)  # sprites near bottom
 
         for slot in self._slots:
             if not slot.character.visible or not slot.sprites:

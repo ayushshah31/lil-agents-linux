@@ -17,7 +17,7 @@ from gi.repository import Gdk, Gtk
 from .overlay_canvas import OverlayCanvas
 
 # Overlay window height
-_OVERLAY_HEIGHT = 95
+_OVERLAY_HEIGHT = 55
 
 
 def _detect_dock_height() -> int:
@@ -108,7 +108,7 @@ class OverlayWindow(Gtk.Window):
         return 0  # fallback to primary
 
     def _position_with_xdotool(self, x: int, y: int) -> bool:
-        """Use xdotool to move the window. Returns False to not repeat."""
+        """Use xdotool to move the window and set dock type. Returns False to not repeat."""
         try:
             result = subprocess.run(
                 ["xdotool", "search", "--name", "^lil-agents$"],
@@ -117,11 +117,31 @@ class OverlayWindow(Gtk.Window):
             wids = result.stdout.strip().split("\n")
             if wids and wids[0].strip():
                 wid = wids[0].strip()
+
+                # Set window type to DOCK and skip taskbar/pager
+                # so dash-to-dock intellihide ignores this window
+                for prop, val in [
+                    ("_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK"),
+                ]:
+                    subprocess.run(
+                        ["xprop", "-id", wid, "-f", prop, "32a", "-set", prop, val],
+                        timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    )
+                # Add skip-taskbar and below states
+                subprocess.run(
+                    ["xprop", "-id", wid, "-f", "_NET_WM_STATE", "32a",
+                     "-set", "_NET_WM_STATE",
+                     "_NET_WM_STATE_SKIP_TASKBAR, _NET_WM_STATE_SKIP_PAGER, _NET_WM_STATE_BELOW"],
+                    timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+
+                # Move to position
                 subprocess.run(
                     ["xdotool", "windowmove", "--sync", wid, str(x), str(y)],
                     timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 )
-                print(f"[lil-agents] Moved window {wid} to ({x}, {y})")
+
+                print(f"[lil-agents] Moved window {wid} to ({x}, {y}), set as DOCK type")
         except Exception as e:
             print(f"[lil-agents] xdotool positioning failed: {e}")
         return False  # don't repeat
@@ -150,7 +170,9 @@ class OverlayWindow(Gtk.Window):
 
     def _on_realize(self, widget) -> None:
         """Position window 100px from bottom using wmctrl/xdotool."""
-        y = self._screen_height - 60 - _OVERLAY_HEIGHT
+        # Position above the dock zone. Dock is ~70px from bottom.
+        # Place overlay so its bottom edge is above the dock top.
+        y = self._screen_height - self._dock_height - _OVERLAY_HEIGHT - 10  # extra 10px gap above dock
 
         # Detect which monitor to use (prefer non-primary / external)
         monitor_x = self._get_target_monitor_x()
