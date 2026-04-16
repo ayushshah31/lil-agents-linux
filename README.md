@@ -19,77 +19,83 @@ Animated AI desktop companions for Linux (GNOME), inspired by [lil-agents](https
 - 🚀 Autostart on login — runs as a standalone desktop app
 - 🎨 Multiple themes (Peach, Midnight, Cloud, Moss)
 
-## Prerequisites
+## Quick Start
 
-- Python 3.10+
-- GTK4 with PyGObject
-- X11 tools (`xdotool`, `xprop`, `xrandr`)
-- A terminal emulator (auto-detects kitty, alacritty, wezterm, gnome-terminal, xterm)
-
-### AI Backends
+### 1. Install AI CLIs
 
 Install the CLI tools you want to use:
 
-- **Claude Code**: `npm install -g @anthropic-ai/claude-code`
-- **Gemini CLI**: `npm install -g @google/gemini-cli`
-
-## Install
-
 ```bash
-# System dependencies (Debian/Ubuntu)
-sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 libcairo2-dev xdotool x11-utils x11-xserver-utils
+# Claude Code
+npm install -g @anthropic-ai/claude-code
 
-# Clone and install
-git clone https://github.com/ayushshah31/lil-agents-linux.git
-cd lil-agents-linux
-pip install -e .
-
-# Generate pixel art sprites
-python scripts/gen_pixel_sprites.py
+# Gemini CLI
+npm install -g @google/gemini-cli
 ```
 
-## Configuration
+### 2. Clone and Install
 
-Create a `.env` file in the project root with your API keys:
+```bash
+git clone https://github.com/ayushshah31/lil-agents-linux.git
+cd lil-agents-linux
+./install.sh
+```
+
+The install script will:
+- Install system dependencies (GTK4, PyGObject, Cairo, xdotool, etc.)
+- Generate pixel art sprites
+- Create a desktop app entry in your application menu
+- Set up autostart on login
+- Add a shortcut to your desktop
+- Create a `.env` template for your API keys
+
+### 3. Add API Keys
+
+Edit the `.env` file in the project folder:
+
+```bash
+nano .env
+```
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 GEMINI_API_KEY=...
 ```
 
-## Run
+### 4. Launch
 
 ```bash
-# From terminal
-python -m lil_agents.app
-
-# Or use the launcher script (loads .env + nvm)
+# Run from terminal
 ./lil-agents.sh
+
+# Or find "Lil Agents" in your GNOME application menu
 ```
 
-### Desktop App Setup
-
-To install as a desktop app with autostart:
-
-```bash
-# Copy the .desktop file
-cp lil-agents.desktop ~/.local/share/applications/
-cp lil-agents.desktop ~/.config/autostart/
-cp lil-agents.desktop ~/Desktop/
-
-# Make sure the launcher is executable
-chmod +x lil-agents.sh
-```
+It will autostart on every login going forward.
 
 ## Usage
 
 | Action | What happens |
 |--------|-------------|
-| **Left-click Claude** (goose) | Opens Claude Code CLI in a terminal |
-| **Left-click Gemini** (crystal) | Opens Gemini CLI in a terminal |
-| **Right-click anywhere on overlay** | Settings menu (toggle characters, themes, quit) |
+| **Left-click goose** | Opens Claude Code CLI in a terminal |
+| **Left-click crystal** | Opens Gemini CLI in a terminal |
+| **Right-click overlay** | Settings menu — toggle characters, change themes, quit |
 
 Characters walk back and forth across the middle 25–75% of your screen with smooth acceleration/deceleration.
+
+## Closing the App
+
+- **Right-click → Quit** from the overlay menu
+- Or from any terminal: `pkill -f lil_agents.app`
+
+## Uninstall
+
+```bash
+rm ~/.local/share/applications/lil-agents.desktop
+rm ~/.config/autostart/lil-agents.desktop
+rm ~/Desktop/lil-agents.desktop
+rm -rf /path/to/lil-agents-linux
+```
 
 ## Project Structure
 
@@ -111,14 +117,10 @@ lil-agents-linux/
 │   └── icons/              # App icon
 ├── scripts/
 │   └── gen_pixel_sprites.py# Sprite generator
+├── install.sh              # One-step installer
 ├── lil-agents.sh           # Launcher script
 └── .env                    # API keys (gitignored)
 ```
-
-## Closing the App
-
-- **Right-click → Quit** from the overlay menu
-- **`pkill -f lil_agents.app`** from any terminal
 
 ## Credits
 
