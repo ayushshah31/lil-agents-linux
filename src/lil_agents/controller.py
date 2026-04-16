@@ -22,6 +22,7 @@ from .overlay_window import OverlayWindow
 from .sessions.base import MessageRole
 from .sessions.gemini_session import GeminiSession
 from .sessions.goose_session import GooseSession
+from .terminal_launcher import launch_agent_terminal, launch_gemini_terminal
 from .themes import get_css_for_theme
 
 # Minimum horizontal separation between the two characters (pixels)
@@ -29,9 +30,9 @@ _MIN_SEPARATION = 120
 # Tick interval in milliseconds (~60 fps)
 _TICK_MS = 16
 # Default sprite size (must match OverlayCanvas.SPRITE_SIZE)
-_SPRITE_SIZE = 64
+_SPRITE_SIZE = 96
 # Overlay window height
-_OVERLAY_HEIGHT = 120
+_OVERLAY_HEIGHT = 110
 
 
 def _assets_sprite_dir(name: str) -> str:
@@ -93,6 +94,7 @@ class Controller:
             sprite_dir=gemini_sprite_dir,
             on_click=self._on_gemini_clicked,
             bubble_state=self._gemini_bubble,
+            sprite_size=112,
         )
 
         # --- Overlay window ---
@@ -112,6 +114,7 @@ class Controller:
             title="Goose Agent",
             session=self._goose_session,
             on_clear=self._on_goose_clear,
+            on_terminal=lambda: launch_goose_terminal(),
         )
         self._goose_chat.set_application(app)
 
@@ -119,11 +122,15 @@ class Controller:
             title="Gemini Chat",
             session=self._gemini_session,
             on_clear=self._on_gemini_clear,
+            on_terminal=lambda: launch_gemini_terminal(),
         )
         self._gemini_chat.set_application(app)
 
         # Wire session callbacks to drive bubbles
         self._wire_bubble_callbacks()
+
+        # Context menu will be attached after tray.create_settings_menu() runs
+        self._menu_attached = False
 
         # Apply initial theme CSS
         self._css_provider = Gtk.CssProvider()
@@ -155,6 +162,10 @@ class Controller:
     # ------------------------------------------------------------------
     # Public interface
     # ------------------------------------------------------------------
+
+    def attach_menu(self, menu) -> None:
+        """Attach a Gio.Menu as the right-click context menu on the overlay."""
+        self._overlay_canvas.set_menu(menu)
 
     def start(self) -> None:
         """Start sessions, present window, begin tick loop."""
@@ -225,20 +236,12 @@ class Controller:
     # ------------------------------------------------------------------
 
     def _on_goose_clicked(self) -> None:
-        """Toggle goose chat window; close gemini chat."""
-        self._gemini_chat.set_visible(False)
-        visible = self._goose_chat.get_visible()
-        self._goose_chat.set_visible(not visible)
-        if not visible:
-            self._goose_chat.present()
+        """Launch Claude Code in a terminal session."""
+        launch_agent_terminal()
 
     def _on_gemini_clicked(self) -> None:
-        """Toggle gemini chat window; close goose chat."""
-        self._goose_chat.set_visible(False)
-        visible = self._gemini_chat.get_visible()
-        self._gemini_chat.set_visible(not visible)
-        if not visible:
-            self._gemini_chat.present()
+        """Launch gemini in a terminal session."""
+        launch_gemini_terminal()
 
     def _on_goose_clear(self) -> None:
         """Clear goose session history."""

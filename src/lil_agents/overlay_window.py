@@ -17,7 +17,7 @@ from gi.repository import Gdk, Gtk
 from .overlay_canvas import OverlayCanvas
 
 # Overlay window height
-_OVERLAY_HEIGHT = 55
+_OVERLAY_HEIGHT = 120
 
 
 def _detect_dock_height() -> int:
@@ -118,16 +118,8 @@ class OverlayWindow(Gtk.Window):
             if wids and wids[0].strip():
                 wid = wids[0].strip()
 
-                # Set window type to DOCK and skip taskbar/pager
-                # so dash-to-dock intellihide ignores this window
-                for prop, val in [
-                    ("_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK"),
-                ]:
-                    subprocess.run(
-                        ["xprop", "-id", wid, "-f", prop, "32a", "-set", prop, val],
-                        timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    )
-                # Add skip-taskbar and below states
+                # Set skip-taskbar/pager and below state so characters
+                # stay behind normal app windows
                 subprocess.run(
                     ["xprop", "-id", wid, "-f", "_NET_WM_STATE", "32a",
                      "-set", "_NET_WM_STATE",
@@ -157,7 +149,7 @@ class OverlayWindow(Gtk.Window):
 
             if LayerShell.is_supported():
                 LayerShell.init_for_window(self)
-                LayerShell.set_layer(self, LayerShell.Layer.TOP)
+                LayerShell.set_layer(self, LayerShell.Layer.BOTTOM)
                 LayerShell.set_anchor(self, LayerShell.Edge.BOTTOM, True)
                 LayerShell.set_anchor(self, LayerShell.Edge.LEFT, True)
                 LayerShell.set_anchor(self, LayerShell.Edge.RIGHT, True)

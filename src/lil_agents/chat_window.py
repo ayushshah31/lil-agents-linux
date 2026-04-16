@@ -35,11 +35,13 @@ class ChatWindow(Gtk.Window):
         title: str,
         session: AgentSession,
         on_clear: Callable | None = None,
+        on_terminal: Callable | None = None,
     ) -> None:
         super().__init__()
 
         self._session = session
         self._on_clear_callback = on_clear
+        self._on_terminal_callback = on_terminal
         self._current_assistant_label: Gtk.Label | None = None
         self._current_assistant_text: str = ""
 
@@ -77,6 +79,10 @@ class ChatWindow(Gtk.Window):
         drag.connect("drag-begin", self._on_drag_begin)
         drag.connect("drag-update", self._on_drag_update)
         title_bar.add_controller(drag)
+
+        terminal_btn = Gtk.Button(label="Terminal")
+        terminal_btn.connect("clicked", self._on_terminal_clicked)
+        title_bar.append(terminal_btn)
 
         copy_btn = Gtk.Button(label="Copy")
         copy_btn.connect("clicked", self._on_copy_clicked)
@@ -377,6 +383,12 @@ class ChatWindow(Gtk.Window):
         self._clear_messages()
         if self._on_clear_callback:
             self._on_clear_callback()
+
+    def _on_terminal_clicked(self, btn: Gtk.Button) -> None:
+        """Launch the CLI in a system terminal."""
+        if self._on_terminal_callback:
+            self._on_terminal_callback()
+            self.set_visible(False)
 
     # ------------------------------------------------------------------
     # Window dragging (title bar)

@@ -13,7 +13,8 @@ from typing import Callable
 
 import gi
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk, Pango, PangoCairo
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk, Gtk, Pango, PangoCairo
 
 try:
     import cairo
@@ -48,12 +49,13 @@ class CharacterSlot:
     on_click: Callable[[], None] | None = None
     bubble_state: BubbleState = field(default_factory=BubbleState)
     sprites: list = field(default_factory=list)  # list of cairo.ImageSurface
+    sprite_size: int = 96  # per-slot override of display size
 
 
 class OverlayCanvas(Gtk.DrawingArea):
     """Draws all characters on a single transparent canvas."""
 
-    SPRITE_SIZE = 64  # display size for sprites
+    SPRITE_SIZE = 96  # display size for sprites
     BUBBLE_MARGIN = 8
 
     def __init__(self, slots: list[CharacterSlot], theme_name: str = "peach") -> None:
@@ -69,10 +71,19 @@ class OverlayCanvas(Gtk.DrawingArea):
         self.set_hexpand(True)
         self.set_vexpand(True)
 
-        # Click detection
+        # Left-click detection
         click = Gtk.GestureClick()
         click.connect("pressed", self._on_pressed)
         self.add_controller(click)
+
+        # Right-click detection for context menu
+        right_click = Gtk.GestureClick()
+        right_click.set_button(3)  # right mouse button
+        right_click.connect("pressed", self._on_right_click)
+        self.add_controller(right_click)
+
+        # Popover menu (set later by controller)
+        self._popover_menu: Gtk.PopoverMenu | None = None
 
     def update_theme(self, name: str) -> None:
         self._theme_name = name
@@ -109,24 +120,26 @@ class OverlayCanvas(Gtk.DrawingArea):
         cr.set_operator(cairo.OPERATOR_OVER)
 
         theme = get_theme(self._theme_name)
-        sprite_y = max(0, height - self.SPRITE_SIZE - 2)  # sprites near bottom
 
         for slot in self._slots:
             if not slot.character.visible or not slot.sprites:
                 continue
+
+            sz = slot.sprite_size
+            sprite_y = max(0, height - sz - 2)  # align to bottom
 
             char = slot.character
             frame_idx = char.sprite_frame % len(slot.sprites)
             surface = slot.sprites[frame_idx]
             img_w = surface.get_width()
             img_h = surface.get_height()
-            scale = self.SPRITE_SIZE / max(img_w, img_h)
+            scale = sz / max(img_w, img_h)
 
             cr.save()
             cr.translate(char.x, sprite_y)
 
             if not char.facing_right:
-                cr.translate(self.SPRITE_SIZE, 0)
+                cr.translate(sz, 0)
                 cr.scale(-scale, scale)
             else:
                 cr.scale(scale, scale)
@@ -138,11 +151,11 @@ class OverlayCanvas(Gtk.DrawingArea):
             # Draw bubble if visible
             if slot.bubble_state.visible and slot.bubble_state.text:
                 self._draw_bubble(
-                    cr, char.x, sprite_y, slot.bubble_state.text, theme
+                    cr, char.x, sprite_y, slot.bubble_state.text, theme, sz
                 )
 
     def _draw_bubble(
-        self, cr, char_x: float, sprite_y: float, text: str, theme
+        self, cr, char_x: float, sprite_y: float, text: str, theme, sprite_size: int = 96
     ) -> None:
         """Draw a speech bubble above the character."""
         # Create Pango layout for text measurement
@@ -158,7 +171,7 @@ class OverlayCanvas(Gtk.DrawingArea):
         pad_x, pad_y = 10, 4
         bubble_w = text_w + pad_x * 2
         bubble_h = text_h + pad_y * 2
-        bubble_x = char_x + self.SPRITE_SIZE / 2 - bubble_w / 2
+        bubble_x = char_x + sprite_size / 2 - bubble_w / 2
         bubble_y = sprite_y - bubble_h - self.BUBBLE_MARGIN
 
         # Parse theme bubble_radius (strip "px" suffix if present)
@@ -206,17 +219,17 @@ class OverlayCanvas(Gtk.DrawingArea):
     ) -> None:
         """Hit test both characters."""
         height = self.get_height()
-        sprite_y = height - self.SPRITE_SIZE - 4
-
         # Check in reverse order (last drawn = on top)
         for slot in reversed(self._slots):
             if not slot.character.visible or not slot.sprites:
                 continue
 
+            sz = slot.sprite_size
+            sprite_y = height - sz - 4
             char = slot.character
             if (
-                char.x <= x <= char.x + self.SPRITE_SIZE
-                and sprite_y <= y <= sprite_y + self.SPRITE_SIZE
+                char.x <= x <= char.x + sz
+                and sprite_y <= y <= sprite_y + sz
             ):
                 if _CAIRO_AVAILABLE:
                     # Check alpha
@@ -224,7 +237,7 @@ class OverlayCanvas(Gtk.DrawingArea):
                     surface = slot.sprites[frame_idx]
                     img_w = surface.get_width()
                     img_h = surface.get_height()
-                    scale = self.SPRITE_SIZE / max(img_w, img_h)
+                    scale = sz / max(img_w, img_h)
 
                     local_x = (x - char.x) / scale
                     local_y = (y - sprite_y) / scale
@@ -249,8 +262,28 @@ class OverlayCanvas(Gtk.DrawingArea):
                             pass
 
                 # Fallback: accept click in center 60%
-                margin = self.SPRITE_SIZE * 0.2
-                if char.x + margin <= x <= char.x + self.SPRITE_SIZE - margin:
+                margin = sz * 0.2
+                if char.x + margin <= x <= char.x + sz - margin:
                     if slot.on_click:
                         slot.on_click()
                     return
+
+    def set_menu(self, menu: "Gio.Menu") -> None:
+        """Attach a context menu that appears on right-click."""
+        from gi.repository import Gio
+        self._popover_menu = Gtk.PopoverMenu.new_from_model(menu)
+        self._popover_menu.set_parent(self)
+        self._popover_menu.set_has_arrow(False)
+
+    def _on_right_click(
+        self, gesture: Gtk.GestureClick, n_press: int, x: float, y: float
+    ) -> None:
+        """Show context menu on right-click."""
+        if self._popover_menu is not None:
+            rect = Gdk.Rectangle()
+            rect.x = int(x)
+            rect.y = int(y)
+            rect.width = 1
+            rect.height = 1
+            self._popover_menu.set_pointing_to(rect)
+            self._popover_menu.popup()

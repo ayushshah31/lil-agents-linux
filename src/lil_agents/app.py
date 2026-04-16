@@ -30,6 +30,7 @@ class LilAgentsApp(Gtk.Application):
 
         from .tray import create_settings_menu
         self._menu = create_settings_menu(self._controller)
+        self._controller.attach_menu(self._menu)
 
         self._controller.start()
 
